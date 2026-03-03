@@ -147,6 +147,4 @@ Port scanning without permission may violate the **Computer Fraud and Abuse Act 
 - **Python sockets** — TCP connect scanning
 - CSS custom properties — Dark terminal theme
 
----
 
-*ASNMap-X — Week 5 Cybersecurity Portfolio Project*
