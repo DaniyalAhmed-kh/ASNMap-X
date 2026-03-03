@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASNMap-X — Visual Attack Surface Mapper</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Cytoscape.js for graph visualization -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <!-- Cytoscape layout extensions -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape-popper@2.0.0/cytoscape-popper.js"></script>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  HEADER                                                  -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<header class="topbar">
+  <div class="topbar-brand">
+    <span class="brand-icon">⬡</span>
+    <span class="brand-name">ASNMap<span class="brand-accent">-X</span></span>
+    <span class="brand-tag">Attack Surface Mapper</span>
+  </div>
+  <div class="topbar-actions">
+    <button id="btn-history" class="btn-ghost" onclick="toggleHistory()">⏱ History</button>
+    <span class="topbar-badge" id="status-badge">Ready</span>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  SEARCH BAR                                              -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<div class="search-panel" id="search-panel">
+  <div class="search-inner">
+    <div class="search-label">Target Organization</div>
+    <div class="search-row">
+      <input id="org-input" class="search-input" type="text"
+             placeholder="e.g. Google, Microsoft, Netflix, Cloudflare..."
+             onkeydown="if(event.key==='Enter') startScan()"/>
+      <button id="btn-scan" class="btn-scan" onclick="startScan()">
+        <span class="btn-icon">⬡</span> Map Surface
+      </button>
+    </div>
+    <div class="search-hint">
+      ⚠ Only scan organizations you own or have explicit written authorization to test.
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  PROGRESS BAR                                           -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<div class="progress-panel" id="progress-panel" style="display:none">
+  <div class="progress-inner">
+    <div class="progress-meta">
+      <span id="progress-phase" class="progress-phase">Enumerating...</span>
+      <span id="progress-pct" class="progress-pct">0%</span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+    </div>
+    <div id="progress-msg" class="progress-msg">Initializing...</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  MAIN WORKSPACE                                         -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<div class="workspace" id="workspace" style="display:none">
+
+  <!-- Left: Stats sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-heading">📊 Summary</div>
+      <div id="stats-grid" class="stats-grid">
+        <div class="stat-card" id="stat-asns"><div class="stat-val">—</div><div class="stat-label">ASNs</div></div>
+        <div class="stat-card" id="stat-prefixes"><div class="stat-val">—</div><div class="stat-label">CIDR Blocks</div></div>
+        <div class="stat-card" id="stat-hosts"><div class="stat-val">—</div><div class="stat-label">Hosts Scanned</div></div>
+        <div class="stat-card" id="stat-open"><div class="stat-val">—</div><div class="stat-label">Open Ports</div></div>
+        <div class="stat-card" id="stat-up"><div class="stat-val">—</div><div class="stat-label">Hosts Up</div></div>
+        <div class="stat-card risk-critical" id="stat-critical"><div class="stat-val">—</div><div class="stat-label">Critical</div></div>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="sidebar-section">
+      <div class="sidebar-heading">🔍 Filter Graph</div>
+      <div class="filter-group">
+        <label class="filter-label">Show Nodes</label>
+        <div class="filter-checks">
+          <label><input type="checkbox" id="filter-org" checked onchange="applyFilters()"> Org</label>
+          <label><input type="checkbox" id="filter-asn" checked onchange="applyFilters()"> ASN</label>
+          <label><input type="checkbox" id="filter-prefix" checked onchange="applyFilters()"> CIDR</label>
+          <label><input type="checkbox" id="filter-host" checked onchange="applyFilters()"> Hosts</label>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label">Risk Level</label>
+        <div class="filter-checks">
+          <label><input type="checkbox" id="filter-critical" checked onchange="applyFilters()"> <span class="risk-dot critical"></span> Critical</label>
+          <label><input type="checkbox" id="filter-high" checked onchange="applyFilters()"> <span class="risk-dot high"></span> High</label>
+          <label><input type="checkbox" id="filter-medium" checked onchange="applyFilters()"> <span class="risk-dot medium"></span> Medium</label>
+          <label><input type="checkbox" id="filter-info" checked onchange="applyFilters()"> <span class="risk-dot info"></span> Info</label>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label">Hosts Only</label>
+        <label class="toggle-label">
+          <input type="checkbox" id="filter-hosts-up-only" onchange="applyFilters()">
+          Show hosts with open ports only
+        </label>
+      </div>
+    </div>
+
+    <!-- Layout -->
+    <div class="sidebar-section">
+      <div class="sidebar-heading">🗺 Layout</div>
+      <div class="layout-btns">
+        <button class="btn-layout active" onclick="setLayout('dagre')" data-layout="dagre">Hierarchy</button>
+        <button class="btn-layout" onclick="setLayout('cose')" data-layout="cose">Force</button>
+        <button class="btn-layout" onclick="setLayout('circle')" data-layout="circle">Circle</button>
+        <button class="btn-layout" onclick="setLayout('grid')" data-layout="grid">Grid</button>
+      </div>
+    </div>
+
+    <!-- Export -->
+    <div class="sidebar-section">
+      <div class="sidebar-heading">💾 Export</div>
+      <div class="export-btns">
+        <button class="btn-export" onclick="exportData('json')">⬇ JSON</button>
+        <button class="btn-export" onclick="exportData('csv')">⬇ CSV</button>
+        <button class="btn-export" onclick="exportPNG()">⬇ PNG</button>
+      </div>
+    </div>
+
+    <!-- Risk Breakdown -->
+    <div class="sidebar-section" id="risk-breakdown-section" style="display:none">
+      <div class="sidebar-heading">⚡ Risk Breakdown</div>
+      <div id="risk-breakdown"></div>
+    </div>
+  </aside>
+
+  <!-- Center: Cytoscape graph canvas -->
+  <main class="graph-area">
+    <div class="graph-toolbar">
+      <input id="graph-search" class="graph-search-input" type="text"
+             placeholder="🔍 Search IP, ASN, prefix..." oninput="searchGraph(this.value)"/>
+      <button class="btn-ghost small" onclick="cy.fit()" title="Fit graph">⊞ Fit</button>
+      <button class="btn-ghost small" onclick="cy.reset()" title="Reset view">↺ Reset</button>
+    </div>
+    <div id="cy" class="cy-container"></div>
+    <div id="empty-state" class="empty-state">
+      <div class="empty-icon">⬡</div>
+      <div class="empty-title">No Data Yet</div>
+      <div class="empty-sub">Enter an organization name above and click <strong>Map Surface</strong></div>
+    </div>
+  </main>
+
+  <!-- Right: Node detail panel -->
+  <aside class="detail-panel" id="detail-panel">
+    <div class="detail-header">
+      <span id="detail-title">Select a Node</span>
+      <button class="detail-close" onclick="closeDetail()">✕</button>
+    </div>
+    <div id="detail-body" class="detail-body">
+      <div class="detail-hint">Click any node in the graph to inspect it.</div>
+    </div>
+  </aside>
+
+</div><!-- /workspace -->
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  HISTORY DRAWER                                         -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<div class="history-drawer" id="history-drawer" style="display:none">
+  <div class="history-header">
+    <span>Scan History</span>
+    <button onclick="toggleHistory()">✕</button>
+  </div>
+  <div id="history-list" class="history-list"></div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<!--  TOAST / NOTIFICATIONS                                  -->
+<!-- ═══════════════════════════════════════════════════════ -->
+<div id="toast" class="toast" style="display:none"></div>
+
+<!-- Scripts -->
+<script src="js/api.js"></script>
+<script src="js/graph.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
